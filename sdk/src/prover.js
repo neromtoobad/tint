@@ -4,9 +4,17 @@ import { Noir } from '@noir-lang/noir_js';
 import { Barretenberg, UltraHonkBackend } from '@aztec-foundation/bb.js';
 
 export class Prover {
-  /** @param circuit compiled circuit JSON (circuits/<name>/target/<name>.json) */
-  static async create(circuit, bbOptions) {
-    const api = await Barretenberg.new(bbOptions);
+  /**
+   * @param circuit compiled circuit JSON (circuits/<name>/target/<name>.json)
+   * @param crs setup points to use instead of bb.js's own download, which is about 20 MB in a
+   *   browser: the 128-byte G2 point, then 64 bytes per G1 point. The largest circuit needs 8,192.
+   */
+  static async create(circuit, bbOptions, crs) {
+    const api = await Barretenberg.new(crs ? { ...bbOptions, skipSrsInit: true } : bbOptions);
+    if (crs) {
+      const pointsBuf = crs.slice(128);
+      await api.srsInitSrs({ pointsBuf, numPoints: pointsBuf.length / 64, g2Point: crs.slice(0, 128) });
+    }
     return new Prover(circuit, api);
   }
 

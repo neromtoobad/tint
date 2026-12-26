@@ -15,6 +15,7 @@ import { readFileSync } from 'node:fs';
 import { createPublicClient, createWalletClient, defineChain, getAddress, http, parseUnits } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { tintPoolAbi } from '@tint/sdk/abi';
+import { savingsReader } from '@tint/sdk/savings';
 
 const env = process.env;
 const dep = env.DEPLOYMENT ? JSON.parse(readFileSync(env.DEPLOYMENT, 'utf8')) : {};
@@ -25,6 +26,7 @@ const depCash = dep.assets?.find((a) => a.cash);
 const CASH = getAddress(env.CASH_TOKEN ?? depCash?.address ?? '0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168'); // USDG
 const CASH_DECIMALS = Number(env.CASH_DECIMALS ?? depCash?.decimals ?? 6);
 const QUOTER = getAddress(env.QUOTER ?? dep.quoter ?? '0x33e885eD0Ec9bF04EcfB19341582aADCb4c8A9E7');
+const SAVINGS_VAULT = env.SAVINGS_VAULT ?? dep.savings?.address; // optional: its shares can pay the fee too
 const FEE_USD = env.FEE_USD ?? '0.50'; // one private transaction is ~4.5M gas (~$0.30 at 0.02 gwei)
 const PORT = Number(env.PORT ?? 8790);
 const ALLOW_ORIGIN = env.ALLOW_ORIGIN ?? '*';
@@ -47,15 +49,17 @@ const quoterAbi = [
     outputs: [{ type: 'uint256' }, { type: 'uint160' }, { type: 'uint32' }, { type: 'uint256' }],
   },
 ];
+const savings = SAVINGS_VAULT ? savingsReader(client, getAddress(SAVINGS_VAULT)) : null;
 const feeCache = new Map(); // asset -> { fee, at }
 
-/** The fee in `asset` units: FEE_USD worth, priced on the asset's Uniswap pool. */
+/** The fee in `asset` units: FEE_USD worth, priced on the asset's Uniswap pool (vault shares: by the vault). */
 export async function feeFor(asset) {
   asset = getAddress(asset);
   const cashFee = parseUnits(FEE_USD, CASH_DECIMALS);
   if (asset === CASH) return cashFee;
   const hit = feeCache.get(asset);
   if (hit && Date.now() - hit.at < 30_000) return hit.fee;
+  if (asset === savings?.vault) return savings.sharesFor(cashFee);
   const quotes = await Promise.allSettled(
     [500, 3000, 10000].map((fee) =>
       client
@@ -167,13 +171,14 @@ async function relay(call) {
 
 // ------------------------------------------------------------------ http
 
+const RATE_LIMIT = Number(env.RATE_LIMIT ?? 30); // requests a minute per address
 const hits = new Map(); // ip -> [timestamps], in memory only, never logged
 function limited(ip) {
   const now = Date.now();
   const list = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
   list.push(now);
   hits.set(ip, list);
-  return list.length > 30;
+  return list.length > RATE_LIMIT;
 }
 
 function reply(res, status, body) {

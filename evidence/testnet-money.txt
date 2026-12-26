@@ -1,0 +1,54 @@
+Robinhood Chain testnet (46630), Dec 25 2026, relayer on Railway. sdk/scripts/e2e-money.mjs
+
+take 1,000 test USDG from the faucet: gas 33844
+take 1,000 test USDG from the faucet: gas 33844
+approve: gas 46678
+add 1000 USDG: gas 4397531
+add 1000 USDG: gas 4358364
+pay $400.00 into "Payday" (relayed) 0x3fa106a39fd2e10a8cbef26ee4d02d434598abfddd29a7f8dce6f93adb3af0fa: gas 4360260
+  runner | agent Payday account tint115970904e58d5… on chain 46630
+  runner | plan: of every payment, 50% to savings and 20% over 2 stocks, ends 2028-01-29T20:00:42.000Z
+  runner | proved agent_swap in 0.7s
+  runner | Saved 200000000 (fee 500000) in 0x185d25614b20339e07e446e9d75fbb18e9f03b24c5503efb32811d6a73d9a49d
+  runner | proved agent_swap in 0.2s
+  runner | Bought 97058974837299550 of 0xc9f9c86933092bbbfff3ccb4b105a4a94bf3bd4e for 40000000 (fee 500000) in 0xfba61587b9f14f4edc74c5ea25a86fc7233d49fcafa41ede4f224bd3a37e42e2
+  runner | proved agent_swap in 0.3s
+  runner | Bought 135851155770990617 of 0x5884ad2f920c162cfbbacc88c9c51aa75ec09e02 for 40000000 (fee 500000) in 0x8d503c52d1c12b3434bccd9fdc6ca3dcf0eb0999ab4d550e93851fb1f24206a0
+  runner | made 3 moves; ready 120000000, savings worth 199500002 (0 of it interest)
+  runner | agent Payday account tint115970904e58d5… on chain 46630
+  runner | plan: of every payment, 50% to savings and 20% over 2 stocks, ends 2028-01-29T20:00:42.000Z
+  runner | nothing to split; ready 120000000, savings worth 199500004 (0 of it interest)
+give another user 150 (relayed) 0xd556e4b63c2f76f3772e7aab1254ed8cba11a5a84761b6bd44edf781cad266dd: gas 4342855
+the other user pays the agent 100 privately (relayed) 0xb6665bdce9814c6c3bdd8506385dff9a1c86426c1e84ac730cd370c7a62ba018: gas 4337828
+  runner | agent Payday account tint115970904e58d5… on chain 46630
+  runner | plan: of every payment, 50% to savings and 20% over 2 stocks, ends 2028-01-29T20:00:42.000Z
+  runner | proved agent_swap in 0.3s
+  runner | Saved 50000000 (fee 500000) in 0xc95a107a06f2f71ce8c9429b980226a3a90b6b5df5fa982b02cbf2729314a204
+  runner | proved agent_swap in 0.1s
+  runner | Bought 22772456490994489 of 0xc9f9c86933092bbbfff3ccb4b105a4a94bf3bd4e for 10000000 (fee 500000) in 0xefb4ca3aba3db6cf8c33a499c149ec711bfe7fe0aa4b5324cd665b91384ffa74
+  runner | proved agent_swap in 0.2s
+  runner | Bought 31547199336106400 of 0x5884ad2f920c162cfbbacc88c9c51aa75ec09e02 for 10000000 (fee 500000) in 0x3b2e0e0519480c93d943d283e348dbb98337b7ef6d8e86699c9861644be364d5
+  runner | made 3 moves; ready 150000000, savings worth 249000018 (0 of it interest)
+pay $1000.00 into "Nest egg" (relayed) 0x42598bf28851070cdacaf409857e011ed14f766fe6f37e07fb09b1215f03c28d: gas 4349590
+  runner | agent Nest egg account tint112f061622391c… on chain 46630
+  runner | plan: of every payment, 90% to savings and 0% over 1 stocks; interest buys stocks, ends 2028-01-29T20:02:15.000Z
+  runner | proved agent_swap in 0.4s
+  runner | Saved 900000000 (fee 500000) in 0x82e1a217d9fe6209c88c157f5237a88ff4ec400554ce4dffc9fc97e02ca382b6
+  runner | made 1 moves; ready 100000000, savings worth 899500005 (0 of it interest)
+take 60 test USDG: gas 33844
+pay it into the test vault as interest: gas 34477
+  runner | agent Nest egg account tint112f061622391c… on chain 46630
+  runner | plan: of every payment, 90% to savings and 0% over 1 stocks; interest buys stocks, ends 2028-01-29T20:02:15.000Z
+  runner | proved agent_swap in 0.2s
+  runner | Took 45991753 of interest out of savings in 0x39238707134db651e7eaba890eaa3bc54539f3bf4834360007552cb4821b9f15
+  runner | proved agent_swap in 0.1s
+  runner | Bought 106121976452512299 of 0xc9f9c86933092bbbfff3ccb4b105a4a94bf3bd4e for 45991753 (fee 500000) in 0xefbf8f2f754ae92814bdd9ea6ef7cebe79e3af6f3018ed41d8d73835900f9166
+  runner | made 2 moves; ready 100000000, savings worth 900000013 (13 of it interest)
+savings after taking the interest: $900.00, put in $900.00
+stop: bring back the cash (relayed) 0x64bbb9e8d96310a6318dc8f7fa1210948f9c723907cf66bd9cbe104a71ecf829: gas 4332845
+stop: bring back the savings (relayed) 0x62d2da2a6cdfdfaa27a858d5676c8db6ea2fbc14f0ecf24b966d92bd6c4618a1: gas 4348031
+stop: bring back a stock (relayed) 0xe0330e13c241861bd028425f8e9914ded36b2792103399f9880b3c7752a40e0c: gas 4369125
+stop: bring back a stock (relayed) 0x3c640056a74f2124e56f6bbda519364e9152e3bd7434f06c2e8092a437e91573: gas 4369089
+turn the savings back into USDG (relayed) 0x90df9af4a5bc8e77acbe54c421da960de3c13bc1d08b5d96b30f0f4ab19bc4b3: gas 4424267
+250.00 saved came back as $261.01 (relayer fees: about $2.00 of it)
+ALL GOOD

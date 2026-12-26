@@ -1,16 +1,43 @@
 # Tint
 
-**A private AI agent that invests in stocks for you, on Robinhood Chain.**
+**A private agent that runs your money, on Robinhood Chain.**
 
-You set the rules once: which stocks, how much a week, the most per trade, and until when. The agent buys and sells real tokenized stocks inside those rules, and the contracts refuse anything outside them. Nobody watching the chain can see your strategy, what you hold, or that the trades are yours. You see everything, and a viewing key lets an accountant see it too.
+You choose what to keep ready, what to save and which stocks to buy. Every payment into the agent's account is split that way: some stays as USDG, some goes into a savings vault, some buys real tokenized stocks. The agent works inside rules you set, and the contracts refuse anything outside them. Nobody watching the chain can see your balance, what you hold, or that the moves are yours. You see everything, and a viewing key lets an accountant see it too.
 
-Under the agent is a private stock account: USDG and stock tokens in one balance that only you can read. You can also trade from it by hand, send from it and take money out.
+Under the agent is a private account: USDG, savings and stock tokens in one balance that only you can read. You can also save, trade and send from it by hand, and take money out.
 
-**Status:** the private account, the relayer and agents are deployed on **Robinhood Chain testnet** (chain 46630), with verified contracts, and the full agent loop has run there through the relayer ([below](#on-robinhood-chain-testnet)). Testnet uses Robinhood's own test stock tokens, traded on small test pools Tint seeded, with a test USDG. The same code also runs on a local fork of Robinhood mainnet with the real USDG, stocks and pools. Today's agent is auto-invest (a schedule you set, no AI model yet). Nothing is on mainnet yet. **Live on testnet: [tint.nerom.site](https://tint.nerom.site)** (the web wallet) with the relayer hosted on Railway; the agent runner still runs where you start it, see "Not built yet".
+**Status:** the private account, the relayer and agents are deployed on **Robinhood Chain testnet** (chain 46630), with verified contracts, and the full agent loop has run there through the relayer ([below](#on-robinhood-chain-testnet)). Testnet uses Robinhood's own test stock tokens, traded on small test pools Tint seeded, with a test USDG. The same code also runs on a local fork of Robinhood mainnet with the real USDG, stocks and pools. Savings and payment splitting run on testnet too, since Dec 25, with a test vault in place of a real one. Today's agents follow a plan you set (no AI model yet). Nothing is on mainnet yet. **Live on testnet: [tint.nerom.site](https://tint.nerom.site)** (the web wallet) with the relayer hosted on Railway; the agent runner still runs where you start it, see "Not built yet".
 
 Plan: [PLAN.md](PLAN.md). Brand: [brand/BRAND.md](brand/BRAND.md).
 
 ## What works today
+
+### Splitting payments (local fork)
+
+A **money agent** splits every payment that reaches its account ([sdk/src/money.js](sdk/src/money.js)):
+
+- **Three parts.** You set the share that goes to savings and the share that buys stocks (up to four, evenly). The rest stays as USDG, and "Take the ready cash" brings it to your own balance.
+- **Paid by anyone.** The agent's account has its own `tint1…` address. You can pay in, or give the address to someone who pays you, and the split happens when the money arrives.
+- **Interest can buy the stocks.** With that option, what savings earn is taken out and buys the stocks. The plan counts the money put in, relayer fees included, and only takes out what is above it.
+- **Small parts wait.** The relayer fee is $0.50 a move and the rules cap it at 5%, so a part moves once it reaches $10. Until then it adds up.
+- **No state to lose.** What is owed to savings and to each stock is worked out from the account's own notes on every check (`ledger`), so a new runner or browser carries on where the last one stopped.
+
+**Savings** go to an ERC-4626 vault, on the fork the real [Steakhouse USDG vault](https://robinhoodchain.blockscout.com/address/0xBeEff033F34C046626B8D0A041844C5d1A5409dd), which lends USDG through Morpho. The pool treats the vault as one more thing to trade with (`_moveSavings` in [TintPool.sol](contracts/src/TintPool.sol)): vault shares sit in the private balance as notes, no circuit changed, and the route is inside the proof, so nobody can redirect a move. The Save page does the same by hand. Tint takes no swap fee on savings. The app shows what the vault paid over the last 30 days, measured from its own deposit events ([sdk/src/savings.js](sdk/src/savings.js)).
+
+**What can go wrong with savings:** the vault's rate moves every day, it can lose money if its borrowers default, and it can be short of cash when you want yours back. Tint can't make that good. The owner can add vaults but never remove one, so shares can always be turned back into USDG through the pool if the vault pays.
+
+**Full run on the fork**, with fake money, real proofs, the real vault and the real Uniswap pools ([log](evidence/fork-money.txt), [script](sdk/scripts/e2e-money.mjs)):
+
+| Step | Result |
+| --- | --- |
+| Pay $400 into an agent set to 50% savings, 20% stocks | $200 saved, $40 of NVDA and $40 of TSLA bought, $120 ready |
+| Check again | Nothing to do, nothing sent |
+| Another user privately sends the agent $100 | $50 saved, $10 of each stock bought, $150 ready |
+| $1,000 into an agent set to 90% savings, interest buys NVDA | $900 saved, $100 ready |
+| Move the fork's clock 300 days | $24.03 of interest taken out and spent on NVDA; $900.00 still saved |
+| Stop the first agent and turn its savings back | $250 saved came back as $254.93, after about $2 of relayer fees |
+
+Moving the clock shows that the split works. It doesn't show what the vault will pay.
 
 ### Agents
 
@@ -84,6 +111,8 @@ At Robinhood Chain's 0.02 gwei, 4.5M gas is about 0.00009 ETH per action.
 | Pool entry points for agents | [contracts/src/TintPool.sol](contracts/src/TintPool.sol) (`agentSwap`, `agentTransact`, `_agentSwapInputs`) |
 | Agent keys, rules hash, account owner, agent key string, encrypted rules memo | [sdk/src/agent.js](sdk/src/agent.js) |
 | Auto-invest round: when it is due, what to buy, price, prove, send | [sdk/src/autoinvest.js](sdk/src/autoinvest.js) |
+| Money plan: splits payments, waits for small parts, takes out interest | [sdk/src/money.js](sdk/src/money.js) |
+| Savings vault: quotes, value, the rate it really paid | [sdk/src/savings.js](sdk/src/savings.js) |
 | Agent runner (Node), runs rounds on schedule through the relayer | [agent/run.mjs](agent/run.mjs) |
 | Agents panel: create, fund, watch, run a round, copy the agent key, stop | [web/src/Agents.jsx](web/src/Agents.jsx) |
 | Proof verifiers generated by `bb` | [contracts/src/verifiers](contracts/src/verifiers) |
@@ -92,6 +121,7 @@ At Robinhood Chain's 0.02 gwei, 4.5M gas is about 0.00009 ETH per action.
 | Wallet engine: rebuilds the private balance and history from pool events, builds each action | [sdk/src/wallet.js](sdk/src/wallet.js) |
 | Web wallet: unlock, holdings with Uniswap prices, buy, sell, add, send, take out, viewing key | [web/src](web/src) |
 | Relayer: checks the fee and its own address in the proof, simulates, sends one transaction at a time | [relayer/src/server.js](relayer/src/server.js) |
+| Proof setup served with the app: 1 MB, where bb.js would download about 20 MB per prover | [tools/make-crs.mjs](tools/make-crs.mjs), [web/src/engine.js](web/src/engine.js) |
 | Deploy script and local fork setup | [contracts/script/Deploy.s.sol](contracts/script/Deploy.s.sol), [tools/dev-fork.sh](tools/dev-fork.sh) |
 
 **What is private today:** balances and holdings (never on chain), who a private send went to and how much, and, with the relayer, who made a buy, sell, send or take-out: the explorer shows the relayer as the sender. **What is not:** adding money always comes from your own wallet, so a deposit shows your address and the amount. Trades show the pair and the size. A relayed private send shows which token paid the fee. The relayer itself sees your IP address and the transaction (never your keys). Taking money out to the same address you deposited from links the two again, so the wallet suggests a new address.
@@ -104,25 +134,39 @@ At Robinhood Chain's 0.02 gwei, 4.5M gas is about 0.00009 ETH per action.
 
 See the phases in PLAN.md.
 
-**Trust model:** the pool owner can list tokens, set deposit caps, pause new deposits and set a swap fee of at most 1% (0 today). The owner can't move anyone's tokens, block withdrawals or touch notes. The code is unaudited, so caps stay low.
+**Trust model:** the pool owner can list tokens, add savings vaults, set deposit caps, pause new deposits and set a swap fee of at most 1% (0 today). The owner can't move anyone's tokens, block withdrawals or touch notes. The code is unaudited, so caps stay low.
 
 ## On Robinhood Chain testnet
 
 **Hosted:** the web wallet is at [tint.nerom.site](https://tint.nerom.site) (a static build of [web/](web), proofs made in your browser), and the relayer runs on Railway at `relayer-production-cbfd1e1f.up.railway.app` ([relayer/Dockerfile](relayer/Dockerfile), deployed with [tools/deploy-relayer.sh](tools/deploy-relayer.sh)). On Nov 23 2026 the agent end-to-end script ran on testnet through the hosted relayer: fund an agent, two relayed `agentSwap` buys, then three relayed `agentTransact` sends back to the owner.
 
-Deployed Nov 19 2026 with [tools/testnet-deploy.sh](tools/testnet-deploy.sh); addresses in [contracts/deployments/46630.json](contracts/deployments/46630.json). Every contract's source is verified on the [testnet explorer](https://explorer.testnet.chain.robinhood.com).
+Deployed Dec 25 2026 with [tools/testnet-deploy.sh](tools/testnet-deploy.sh); addresses in [contracts/deployments/46630.json](contracts/deployments/46630.json). Every contract's source is verified on the [testnet explorer](https://explorer.testnet.chain.robinhood.com).
 
 | Contract | Address |
 |---|---|
-| TintPool | [`0x8354…dDD3`](https://explorer.testnet.chain.robinhood.com/address/0x83549c518fa3A866d87bbcD4562e26e6B085dDD3) |
-| TintTree | [`0xD31c…41cD`](https://explorer.testnet.chain.robinhood.com/address/0xD31cFdD9d9fe4aae0037D56E7fab3c629b1741cD) |
-| TransactVerifier · SwapVerifier | [`0xB754…895b`](https://explorer.testnet.chain.robinhood.com/address/0xB754E7738cA69d9af8AC578BCe04C62bC9da895b) · [`0x47d7…5fb6`](https://explorer.testnet.chain.robinhood.com/address/0x47d7eA3864786e2c02f1C4579783B336c9655fb6) |
-| AgentSwapVerifier · AgentTransactVerifier | [`0x4Fe1…7292`](https://explorer.testnet.chain.robinhood.com/address/0x4Fe11aA7b4003CecE640EFAF2142A16cFf8e7292) · [`0x4855…61D7`](https://explorer.testnet.chain.robinhood.com/address/0x4855139C35dac6270d97B14b3Ae5D9a0d4A661D7) |
+| TintPool | [`0xA988…8279`](https://explorer.testnet.chain.robinhood.com/address/0xA988Ff2367c5E32b63e601947FAaFbCd8fD88279) |
+| TintTree | [`0x0698…27B8`](https://explorer.testnet.chain.robinhood.com/address/0x069852D11cc67C8d5f77FE4a56497dF7645027B8) |
+| TransactVerifier · SwapVerifier | [`0x40D0…24EC`](https://explorer.testnet.chain.robinhood.com/address/0x40D047Ad75387E2740F3ee36680f17Bf304124EC) · [`0x419D…7199`](https://explorer.testnet.chain.robinhood.com/address/0x419D799d95772BAB8418C7aA8482e66BaFB97199) |
+| AgentSwapVerifier · AgentTransactVerifier | [`0x364e…113e`](https://explorer.testnet.chain.robinhood.com/address/0x364eD6a7400B7CED523Ee4fE418a2Ce1F029113e) · [`0xfaB9…FA3A`](https://explorer.testnet.chain.robinhood.com/address/0xfaB9410108062E70F6FBc5498f15471c463cFA3A) |
+| TestVault (test savings, fixed 4% a year in test money) | [`0xD502…f50B`](https://explorer.testnet.chain.robinhood.com/address/0xD50277f9307B6af04E2F5458982D80De65A6f50B) |
 | TestUSDG (tUSDG, open faucet, 1,000 a call) | [`0x2b6B…c35F`](https://explorer.testnet.chain.robinhood.com/address/0x2b6B8F66AaaeFFc4cD51ACbAa5772e9225B9c35F) |
 
 **Test pools.** Testnet has Robinhood's test stock tokens (TSLA, AMZN, AMD, PLTR, NFLX) but no USDG pools, so [SeedTestnet.s.sol](contracts/script/SeedTestnet.s.sol) opens a full-range tUSDG/stock pool for each on the testnet's own Uniswap v3, with the 5 shares of each that the Robinhood faucet gives. TSLA ($382) and AMZN ($266) open at Robinhood Chain mainnet prices from Nov 18; AMD ($240), PLTR ($180) and NFLX ($110) have no mainnet pool, so those prices are set by hand. The pools are tiny, so every trade moves the price; the app labels them "test pool".
 
-**The agent loop on testnet** ([sdk/scripts/e2e-agent.mjs](sdk/scripts/e2e-agent.mjs), Nov 19), real proofs and transactions:
+**The test vault.** Testnet has no USDG savings vault, so [TestVault.sol](contracts/src/testnet/TestVault.sol) stands in: an ERC-4626 vault with 18-decimal shares, like Steakhouse USDG, that pays a fixed 4% a year by minting test cash. It lends to nobody. The app says so wherever it shows the vault.
+
+**The money agent on testnet** ([sdk/scripts/e2e-money.mjs](sdk/scripts/e2e-money.mjs), Dec 25 2026), real proofs, everything after the deposits sent by the hosted relayer:
+
+| Step | Tx |
+|---|---|
+| Pay $400 into an agent that saves 50% and buys stocks with 20% | [0x3fa106a3…](https://explorer.testnet.chain.robinhood.com/tx/0x3fa106a39fd2e10a8cbef26ee4d02d434598abfddd29a7f8dce6f93adb3af0fa) |
+| Runner: $200 into savings, $40 of TSLA, $40 of AMZN | [0x185d2561…](https://explorer.testnet.chain.robinhood.com/tx/0x185d25614b20339e07e446e9d75fbb18e9f03b24c5503efb32811d6a73d9a49d) · [0xfba61587…](https://explorer.testnet.chain.robinhood.com/tx/0xfba61587b9f14f4edc74c5ea25a86fc7233d49fcafa41ede4f224bd3a37e42e2) · [0x8d503c52…](https://explorer.testnet.chain.robinhood.com/tx/0x8d503c52d1c12b3434bccd9fdc6ca3dcf0eb0999ab4d550e93851fb1f24206a0) |
+| A second agent's interest comes out of savings and buys TSLA; the $900 put in stays | [0x39238707…](https://explorer.testnet.chain.robinhood.com/tx/0x39238707134db651e7eaba890eaa3bc54539f3bf4834360007552cb4821b9f15) · [0xefbf8f2f…](https://explorer.testnet.chain.robinhood.com/tx/0xefbf8f2f754ae92814bdd9ea6ef7cebe79e3af6f3018ed41d8d73835900f9166) |
+| Stop: the savings come back and turn into USDG | [0x62d2da2a…](https://explorer.testnet.chain.robinhood.com/tx/0x62d2da2a6cdfdfaa27a858d5676c8db6ea2fbc14f0ecf24b966d92bd6c4618a1) · [0x90df9af4…](https://explorer.testnet.chain.robinhood.com/tx/0x90df9af4a5bc8e77acbe54c421da960de3c13bc1d08b5d96b30f0f4ab19bc4b3) |
+
+The clock can't be moved on testnet, so that run paid 60 tUSDG into the vault to act as interest. Full log: [evidence/testnet-money.txt](evidence/testnet-money.txt).
+
+**The scheduled-buying agent on testnet** ([sdk/scripts/e2e-agent.mjs](sdk/scripts/e2e-agent.mjs), Nov 19, on the [first deployment](contracts/deployments/old/46630-2026-11-19.json)), real proofs and transactions:
 
 | Step | Sent by | Gas | Tx |
 |---|---|---|---|
@@ -141,10 +185,16 @@ The relayer ([`0x5eC4…5652`](https://explorer.testnet.chain.robinhood.com/addr
 ## Run the wallet locally
 
 ```bash
-anvil --fork-url https://rpc.mainnet.chain.robinhood.com --chain-id 31337
+node tools/rpc-cache.mjs
 ```
 
-In a second terminal:
+This pins a block, loads the chain state earlier runs needed, and prints the block number. In a second terminal, with that number:
+
+```bash
+anvil --fork-url http://127.0.0.1:8546 --fork-block-number <block> --no-rate-limit --chain-id 31337
+```
+
+In a third:
 
 ```bash
 ./tools/dev-fork.sh
@@ -164,7 +214,7 @@ To run an agent on schedule, copy its key from the Agents panel and:
 cd agent && npm install && AGENT_KEY=tintagent1… npm run dev:fork
 ```
 
-The public RPC only keeps recent state, so after about 10 minutes the fork starts failing reads ("historical state … is not available"). Restart anvil and rerun `dev-fork.sh` when that happens.
+The public RPC only keeps about 10 minutes of state. The cache keeps everything it has loaded, so a fork goes on working after that for anything read before; something new fails with "historical state … is not available". Restart all three when that happens: the cache loads what it learned at the new block. The first run on a machine is slow, because it has nothing to load yet.
 
 Open http://localhost:5180/?chain=31337 (the app opens testnet by default) and choose **Use local test account** (anvil's public dev key, funded with 2,000 fork USDG by `dev-fork.sh`). The relayer uses anvil's account 2. Or connect a browser wallet pointed at `http://127.0.0.1:8545`, chain 31337.
 
@@ -186,7 +236,7 @@ cd web && npm install && npm run dev
 cd agent && npm install && AGENT_KEY=tintagent1… npm run dev:testnet
 ```
 
-The deploy itself: `DEPLOYER_KEY=0x… ./tools/testnet-deploy.sh`, with the deployer holding testnet ETH and the faucet's test stocks. `FORK=1` runs the same deploy against a local anvil fork of testnet.
+The deploy itself: `DEPLOYER_KEY=0x… ./tools/testnet-deploy.sh`, with the deployer holding testnet ETH and the faucet's test stocks. `REUSE=1` keeps the test cash and pools already there and deploys only a new Tint and test vault, which needs no stocks. `FORK=1` runs the same deploy against a local anvil fork of testnet.
 
 ## Build and test
 
@@ -206,6 +256,10 @@ node sdk/scripts/e2e-local.mjs   # full deposit → buy → sell → withdraw on
 
 ```bash
 node sdk/scripts/e2e-agent.mjs   # fund an agent → runner buys → stop, through the relayer on the local fork
+```
+
+```bash
+node sdk/scripts/e2e-money.mjs   # split payments into savings, stocks and cash → interest buys stocks → stop
 ```
 
 ```bash

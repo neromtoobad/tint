@@ -1,13 +1,13 @@
 {
-  "agentSwapVerifier": "0x4Fe11aA7b4003CecE640EFAF2142A16cFf8e7292",
-  "agentTransactVerifier": "0x4855139C35dac6270d97B14b3Ae5D9a0d4A661D7",
+  "agentSwapVerifier": "0x364eD6a7400B7CED523Ee4fE418a2Ce1F029113e",
+  "agentTransactVerifier": "0xfaB9410108062E70F6FBc5498f15471c463cFA3A",
   "chainId": 46630,
-  "pool": "0x83549c518fa3A866d87bbcD4562e26e6B085dDD3",
-  "swapVerifier": "0x47d7eA3864786e2c02f1C4579783B336c9655fb6",
-  "transactVerifier": "0xB754E7738cA69d9af8AC578BCe04C62bC9da895b",
-  "tree": "0xD31cFdD9d9fe4aae0037D56E7fab3c629b1741cD",
+  "pool": "0xA988Ff2367c5E32b63e601947FAaFbCd8fD88279",
+  "swapVerifier": "0x419D799d95772BAB8418C7aA8482e66BaFB97199",
+  "transactVerifier": "0x40D047Ad75387E2740F3ee36680f17Bf304124EC",
+  "tree": "0x069852D11cc67C8d5f77FE4a56497dF7645027B8",
   "uniswapFactory": "0xdf9e3D6ffaC4513dD7b053212bbECcbCD15ec932",
-  "startBlock": 155355371,
+  "startBlock": 169086040,
   "rpc": "https://rpc.testnet.chain.robinhood.com",
   "quoter": "0xDDcBe4989C8171F721c5e683C9C6339B59718213",
   "positionManager": "0xFFe6CFc4f759b65f9B62c9D05A9E21a78cE93e12",
@@ -19,6 +19,13 @@
     "0xBaA2701B6C59cB22c34BfA92A2b4Ee55A7ba452d",
     "0xbbdAf5F0394C14e2fEd1690D09a07c82bD326325"
   ],
+  "savings": {
+    "address": "0xD50277f9307B6af04E2F5458982D80De65A6f50B",
+    "symbol": "tSAVE",
+    "name": "Tint Test Savings",
+    "decimals": 18,
+    "testRateBps": 400
+  },
   "assets": [
     {
       "symbol": "USDG",

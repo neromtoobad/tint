@@ -2,14 +2,28 @@
 import { Prover, callArgs, erc20Abi, tintPoolAbi } from '@tint/sdk';
 
 const provers = {};
+let setup;
+
+async function load(path, what, read) {
+  const r = await fetch(path);
+  if (!r.ok) throw new Error(`Could not load ${what}. Check your connection and try again.`);
+  return read(r);
+}
+
+/** The first 16,384 points of Aztec's public setup, served with the app (1 MB, no outside server). */
+const loadSetup = () =>
+  (setup ??= load('/crs/bn254-16384.dat', 'the proof setup', async (r) => new Uint8Array(await r.arrayBuffer())).catch((e) => {
+    setup = undefined;
+    throw e;
+  }));
 
 function loadProver(name) {
-  provers[name] ??= fetch(`/circuits/${name}.json`)
-    .then((r) => {
-      if (!r.ok) throw new Error(`Could not load the ${name} circuit`);
-      return r.json();
-    })
-    .then((circuit) => Prover.create(circuit));
+  provers[name] ??= Promise.all([load(`/circuits/${name}.json`, `the ${name} circuit`, (r) => r.json()), loadSetup()])
+    .then(([circuit, crs]) => Prover.create(circuit, undefined, crs))
+    .catch((e) => {
+      delete provers[name]; // so the next try loads it again
+      throw e;
+    });
   return provers[name];
 }
 
@@ -36,7 +50,26 @@ export async function relayerInfo(net) {
   }
 }
 
-export const relayerFee = async (relayer, asset) => BigInt((await relayerGet(relayer.url, `/fee?asset=${asset}`)).fee);
+const fees = new Map(); // asset -> { at, fee }: agent cards ask on every refresh, and the relayer limits requests
+export async function relayerFee(relayer, asset) {
+  const k = `${relayer.url} ${asset}`.toLowerCase();
+  const hit = fees.get(k);
+  if (hit && Date.now() - hit.at < 20_000) return hit.fee;
+  const fee = BigInt((await relayerGet(relayer.url, `/fee?asset=${asset}`)).fee);
+  fees.set(k, { at: Date.now(), fee });
+  return fee;
+}
+
+/**
+ * Reads a wallet's notes up to the newest block this tab has seen one of its own
+ * transactions in. Public RPC nodes lag each other, so a plain sync right after a
+ * transaction can still show the note it spent.
+ */
+export async function syncWallet(net, wallet) {
+  await wallet.sync();
+  if (net.mined) await wallet.syncPast(net.mined);
+  return wallet;
+}
 
 /**
  * @param relayer  from relayerInfo(): send through it instead of the user's wallet
@@ -70,6 +103,7 @@ export async function runAction({ net, walletClient, account, action, step, rela
   step('mine', { proveMs, hash });
   const receipt = await net.client.waitForTransactionReceipt({ hash });
   if (receipt.status !== 'success') throw new Error('The transaction reverted.');
+  if (receipt.blockNumber > (net.mined ?? 0n)) net.mined = receipt.blockNumber;
   step('done', { proveMs, hash, gas: receipt.gasUsed });
   return { hash, receipt, proveMs };
 }

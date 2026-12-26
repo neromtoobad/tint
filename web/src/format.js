@@ -40,6 +40,7 @@ const REASONS = [
   [/UnknownRoot/, 'Your wallet was out of date. It has refreshed; try again.'],
   [/NullifierSpent/, 'One of these notes was already spent. Your wallet has refreshed; try again.'],
   [/NoUniswapPool/, 'There is no market for this pair.'],
+  [/NotASavingsVault|VaultMismatch/, 'The savings vault didn’t accept this. Nothing moved.'],
   [/Expired/, 'The trade took too long and expired. Try again.'],
   [/insufficient funds/i, 'This wallet has no ETH for gas.'],
   [/exceeds balance|transfer amount exceeds/i, 'Your wallet does not hold that much.'],

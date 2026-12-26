@@ -6,13 +6,29 @@
 // it prices each buy on Uniswap, proves it with circuits/agent_swap and sends
 // it through the relayer. If the plan sells (take profit / stop loss), every
 // check also looks at each holding against what it cost and sells when the
-// plan says so. The proof is what keeps it inside the rules; this
+// plan says so. With a money plan it splits every payment into savings, stocks
+// and cash that stays ready, as soon as the payment arrives. The proof is what keeps it inside the rules; this
 // process can't move money out of the account even if it wanted to.
 //
 // It keeps no state: the last round is read from the account's own history.
 import { readFileSync } from 'node:fs';
 import { createPublicClient, defineChain, getAddress, http } from 'viem';
-import { agentAccountKeys, callArgs, decodeAgentKey, initHash, planSells, roundStatus, runRound, runSales, TintWallet } from '@tint/sdk';
+import {
+  agentAccountKeys,
+  callArgs,
+  decodeAgentKey,
+  initHash,
+  isMoneyPlan,
+  moneyStatus,
+  planSells,
+  roundStatus,
+  runMoney,
+  runRound,
+  runSales,
+  savingsReader,
+  stocksOf,
+  TintWallet,
+} from '@tint/sdk';
 import { proverFor } from '@tint/sdk/node';
 
 const env = process.env;
@@ -37,6 +53,8 @@ const agent = decodeAgentKey(env.AGENT_KEY);
 const keys = agentAccountKeys(agent); // no spend key: this process can only trade
 const { rules, plan } = agent;
 const wallet = new TintWallet({ client, pool: POOL, fromBlock: START, keys });
+const money = isMoneyPlan(plan);
+const savings = plan.savings ? savingsReader(client, getAddress(plan.savings)) : null;
 
 // ------------------------------------------------------------------ chain + relayer
 
@@ -52,6 +70,8 @@ const quoterAbi = [
 const swapFeeAbi = [{ type: 'function', name: 'swapFeeBps', stateMutability: 'view', inputs: [], outputs: [{ type: 'uint16' }] }];
 
 async function quote(tokenIn, tokenOut, amountIn) {
+  const saved = await savings?.quote(tokenIn, tokenOut, amountIn);
+  if (saved) return saved;
   const tries = await Promise.allSettled(
     [500, 3000, 10000].map((fee) =>
       client
@@ -95,7 +115,9 @@ const blockTime = async (n) => Number((await client.getBlock({ blockNumber: n })
 const chainNow = async () => Math.max(Math.floor(Date.now() / 1000), Number((await client.getBlock()).timestamp));
 
 log(`agent ${agent.name ?? ''} account ${keys.address.slice(0, 18)}… on chain ${CHAIN_ID}`);
-log(`plan: ${plan.amount} cash every ${plan.every}s over ${rules.assets.slice(1).filter((a) => a).length} stocks, ends ${new Date(Number(rules.endsAt) * 1000).toISOString()}`);
+const ends = `ends ${new Date(Number(rules.endsAt) * 1000).toISOString()}`;
+if (money) log(`plan: of every payment, ${(plan.split.save ?? 0) / 100}% to savings and ${(plan.split.stocks ?? 0) / 100}% over ${stocksOf(rules, plan).length} stocks${plan.interest === 'stocks' ? '; interest buys stocks' : ''}, ${ends}`);
+else log(`plan: ${plan.amount} cash every ${plan.every}s over ${stocksOf(rules, plan).length} stocks, ${ends}`);
 if (planSells(plan)) {
   const tp = Number(plan.takeProfitBps ?? 0);
   const sl = Number(plan.stopLossBps ?? 0);
@@ -106,13 +128,18 @@ for (;;) {
   try {
     await wallet.sync();
     const now = await chainNow();
-    const status = await roundStatus({ wallet, rules, plan, now, blockTime });
-    if (status.ended) {
+    const ended = BigInt(now) >= rules.endsAt;
+    if (ended) {
       log('The rules have ended. The agent stops; the owner can take everything back.');
       break;
     }
-    const ctx = { wallet, rules, plan, relayer: info.relayer, swapFeeBps, quote, relayerFee, submit, log, now };
-    if (status.due) {
+    const ctx = { wallet, rules, plan, relayer: info.relayer, swapFeeBps, quote, savings, relayerFee, submit, log, now };
+    const status = money ? null : await roundStatus({ wallet, rules, plan, now, blockTime });
+    if (money) {
+      const made = await runMoney(ctx);
+      const s = await moneyStatus(ctx);
+      log(`${made.length ? `made ${made.length} moves; ` : 'nothing to split; '}ready ${s.ready}, savings worth ${s.value} (${s.interest} of it interest)`);
+    } else if (status.due) {
       log(`round due (${status.buys} buys so far)`);
       await runRound(ctx);
     } else {

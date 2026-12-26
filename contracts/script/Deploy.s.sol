@@ -18,6 +18,7 @@ import {AgentSwapVerifier} from "../src/verifiers/AgentSwapVerifier.sol";
 ///   ASSETS            comma-separated token addresses to list
 ///   MAX_DEPOSITS      comma-separated per-deposit caps (token units), same order
 ///   MAX_POOL          comma-separated pool-wide caps, same order
+///   SAVINGS_VAULT     ERC-4626 vault to add as savings (optional; its cash token must be in ASSETS)
 ///   OWNER             final owner (defaults to the deployer)
 ///
 /// Writes deployments/<chainid>.json. (block.number is the L1 block on Arbitrum
@@ -44,6 +45,7 @@ contract Deploy is Script {
         for (uint256 i = 0; i < assets.length; i++) {
             pool.configureAsset(assets[i], true, uint128(maxDeposit[i]), uint128(maxPool[i]));
         }
+        _addSavings(pool);
         if (owner != deployer) pool.transferOwnership(owner); // Ownable2Step: owner must accept
         vm.stopBroadcast();
 
@@ -59,5 +61,13 @@ contract Deploy is Script {
         vm.writeJson(json, string.concat("deployments/", vm.toString(block.chainid), ".json"));
         console.log("pool", address(pool));
         console.log("tree", address(tree));
+    }
+
+    function _addSavings(TintPool pool) internal {
+        address vault = vm.envOr("SAVINGS_VAULT", address(0));
+        if (vault == address(0)) return;
+        pool.addSavingsVault(vault);
+        // Caps cover shares someone brings in from outside; savings made in Tint start as capped cash.
+        pool.configureAsset(vault, true, uint128(10_000e18), uint128(1_000_000e18));
     }
 }

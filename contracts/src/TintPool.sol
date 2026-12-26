@@ -8,6 +8,7 @@ import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step
 import {IVerifier} from "./verifiers/TransactVerifier.sol";
 import {ITintTree} from "./interfaces/ITintTree.sol";
 import {IUniswapV3Factory, IUniswapV3Pool} from "./interfaces/IUniswapV3.sol";
+import {IERC4626} from "./interfaces/IERC4626.sol";
 
 /// @title TintPool
 /// @notice Holds the tokens behind every private balance in Tint and checks the
@@ -19,11 +20,16 @@ import {IUniswapV3Factory, IUniswapV3Pool} from "./interfaces/IUniswapV3.sol";
 ///     proof (circuits/agent_swap) shows the trade follows the user's private
 ///     rules: listed stocks only, a cap per buy, a cap on the relayer fee, one
 ///     relayer, an end date, and everything stays in the account.
+///   - savings: a `swap` or `agentSwap` with pool fee tier 0 goes to an ERC-4626
+///     savings vault instead of Uniswap. Cash in buys vault shares, held as a
+///     private note like any stock; shares in give the cash back with what it earned.
 ///   - `agentTransact`: move money out of an agent account. The proof
 ///     (circuits/agent_transact) needs the user's spend key AND the agent key.
 ///
 /// Trust model: the owner can list assets, set deposit caps, pause NEW deposits
-/// and set a swap fee of at most 1%. The owner cannot move anyone's tokens,
+/// set a swap fee of at most 1%, and add savings vaults (never remove one, so
+/// savings can always be turned back into cash). A listed vault is trusted the way
+/// a listed token is: money in it carries that vault's risk. The owner cannot move anyone's tokens,
 /// cannot block withdrawals and cannot touch notes. Unaudited: caps stay low
 /// until an outside review.
 contract TintPool is ReentrancyGuard, Ownable2Step {
@@ -32,6 +38,7 @@ contract TintPool is ReentrancyGuard, Ownable2Step {
     uint256 public constant FIELD = 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001;
     uint256 public constant MAX_AMOUNT = 1 << 112; // circuits keep amounts below this
     uint16 public constant MAX_SWAP_FEE_BPS = 100;
+    uint24 public constant SAVINGS = 0; // the "fee tier" that means the savings vault
     uint160 internal constant MIN_SQRT_RATIO = 4295128739;
     uint160 internal constant MAX_SQRT_RATIO = 1461446703485210103287273052203988822378723970342;
 
@@ -72,7 +79,7 @@ contract TintPool is ReentrancyGuard, Ownable2Step {
     struct SwapExt {
         address relayer;
         uint256 fee; // in assetIn, paid to the relayer
-        uint24 poolFee; // Uniswap v3 fee tier (100, 500, 3000, 10000)
+        uint24 poolFee; // Uniswap v3 fee tier (100, 500, 3000, 10000), or 0 for the savings vault
         uint256 deadline;
         bytes encryptedChange;
         bytes encryptedOut;
@@ -94,6 +101,8 @@ contract TintPool is ReentrancyGuard, Ownable2Step {
     mapping(uint256 => bool) public nullifierSpent;
     mapping(address => AssetConfig) public assets;
     bool public depositsPaused;
+    /// @notice Savings vault (its share token) => the cash token it takes.
+    mapping(address => address) public savingsCash;
     address public treasury;
     uint16 public swapFeeBps;
 
@@ -108,6 +117,7 @@ contract TintPool is ReentrancyGuard, Ownable2Step {
     event Transacted(uint256 publicAsset, uint256 publicIn, uint256 publicOut, uint256 relayerFee);
     event Swapped(address indexed assetIn, address indexed assetOut, uint256 amountSold, uint256 amountOut);
     event AssetConfigured(address indexed asset, bool listed, uint128 maxDeposit, uint128 maxPoolBalance);
+    event SavingsVaultAdded(address indexed vault, address indexed cash);
     event DepositsPaused(bool paused);
     event SwapFeeSet(address treasury, uint16 bps);
 
@@ -130,6 +140,8 @@ contract TintPool is ReentrancyGuard, Ownable2Step {
     error TooLittleReceived(uint256 amountOut, uint256 minOut);
     error AmountTooLarge();
     error PartialFill();
+    error NotASavingsVault();
+    error VaultMismatch();
 
     constructor(
         IVerifier transactVerifier_,
@@ -229,7 +241,8 @@ contract TintPool is ReentrancyGuard, Ownable2Step {
         // Fees come out of amountIn, in assetIn.
         if (ext.fee > p.amountIn) revert FeeTooHigh();
         uint256 afterRelayer = p.amountIn - ext.fee;
-        uint256 swapFee = afterRelayer * swapFeeBps / 10_000;
+        // Moving cash in or out of savings is not a trade, so Tint takes no fee on it.
+        uint256 swapFee = ext.poolFee == SAVINGS ? 0 : afterRelayer * swapFeeBps / 10_000;
         uint256 toSell = afterRelayer - swapFee;
         if (ext.fee > 0) {
             if (ext.relayer == address(0)) revert NoRecipient();
@@ -237,7 +250,9 @@ contract TintPool is ReentrancyGuard, Ownable2Step {
         }
         if (swapFee > 0) IERC20(assetIn).safeTransfer(treasury, swapFee);
 
-        amountOut = _sellOnUniswap(assetIn, assetOut, ext.poolFee, toSell);
+        amountOut = ext.poolFee == SAVINGS
+            ? _moveSavings(assetIn, assetOut, toSell)
+            : _sellOnUniswap(assetIn, assetOut, ext.poolFee, toSell);
         if (amountOut < p.minOut) revert TooLittleReceived(amountOut, p.minOut);
         if (amountOut >= MAX_AMOUNT) revert AmountTooLarge();
         emit Swapped(assetIn, assetOut, toSell, amountOut);
@@ -265,6 +280,16 @@ contract TintPool is ReentrancyGuard, Ownable2Step {
     function configureAsset(address asset, bool listed, uint128 maxDeposit, uint128 maxPoolBalance) external onlyOwner {
         assets[asset] = AssetConfig(listed, maxDeposit, maxPoolBalance);
         emit AssetConfigured(asset, listed, maxDeposit, maxPoolBalance);
+    }
+
+    /// @notice Adds an ERC-4626 savings vault for a listed cash token. There is no
+    /// way to remove one: unlist it with configureAsset to stop new savings, and
+    /// shares already held still turn back into cash.
+    function addSavingsVault(address vault) external onlyOwner {
+        address cash = IERC4626(vault).asset();
+        if (!assets[cash].listed) revert AssetNotListed(cash);
+        savingsCash[vault] = cash;
+        emit SavingsVaultAdded(vault, cash);
     }
 
     /// @notice Pauses new deposits only. Withdrawals, transfers and swaps always work.
@@ -369,6 +394,26 @@ contract TintPool is ReentrancyGuard, Ownable2Step {
         // The callback clears activePool once it has paid; if it never ran, nothing was sold.
         if (activePool != address(0)) revert PartialFill();
         received = IERC20(tokenOut).balanceOf(address(this)) - before;
+    }
+
+    /// @dev Cash into a savings vault, or vault shares back into cash. What comes
+    /// back is measured, not taken from the vault's word, and the vault must take
+    /// exactly `amount`.
+    function _moveSavings(address assetIn, address assetOut, uint256 amount) internal returns (uint256 received) {
+        IERC20 tokenIn = IERC20(assetIn);
+        uint256 inBefore = tokenIn.balanceOf(address(this));
+        uint256 outBefore = IERC20(assetOut).balanceOf(address(this));
+        if (savingsCash[assetOut] == assetIn) {
+            tokenIn.forceApprove(assetOut, amount);
+            IERC4626(assetOut).deposit(amount, address(this));
+            tokenIn.forceApprove(assetOut, 0);
+        } else if (savingsCash[assetIn] == assetOut) {
+            IERC4626(assetIn).redeem(amount, address(this), address(this));
+        } else {
+            revert NotASavingsVault();
+        }
+        if (inBefore - tokenIn.balanceOf(address(this)) != amount) revert VaultMismatch();
+        received = IERC20(assetOut).balanceOf(address(this)) - outBefore;
     }
 
     function _pullDeposit(address asset, uint256 amount) internal {

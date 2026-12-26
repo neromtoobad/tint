@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { encodeAddress, exportViewingKey } from '@tint/sdk';
+import { encodeAddress, exportViewingKey, isMoneyPlan, stocksOf } from '@tint/sdk';
 import { assetOf, cashOf } from './chain.js';
 import { amt, short, toNumber, usd } from './format.js';
 import { LineChart, balanceSeries } from './chart.jsx';
@@ -32,7 +32,8 @@ export function BalanceCard({ net, balances, prices, synced, error, viewOnly, on
   const list = rows(net, balances, prices);
   const total = list.reduce((s, r) => s + (r.usd ?? 0), 0);
   const unpriced = list.some((r) => r.usd == null);
-  const stocks = list.filter((r) => !r.asset.cash).length;
+  const stocks = list.filter((r) => !r.asset.cash && !r.asset.savings).length;
+  const saving = list.some((r) => r.asset.savings);
   const series = synced ? balanceSeries(net, history ?? [], balances, prices) : null;
   return (
     <section className="lens">
@@ -46,7 +47,7 @@ export function BalanceCard({ net, balances, prices, synced, error, viewOnly, on
       <p className="lens-sub">
         {!synced
           ? 'Rebuilding your balance from the pool’s events on this device.'
-          : `${stocks} stock${stocks === 1 ? '' : 's'} and USDG · ${viewOnly ? 'seen through a viewing key' : 'on chain it’s only encrypted notes'}`}
+          : `${stocks} stock${stocks === 1 ? '' : 's'}${saving ? ', savings' : ''} and USDG · ${viewOnly ? 'seen through a viewing key' : 'on chain it’s only encrypted notes'}`}
         {unpriced && ' · some holdings have no market price yet'}
       </p>
       {error && <p className="lens-error">Couldn’t reach the network: {error}</p>}
@@ -66,6 +67,11 @@ export function BalanceCard({ net, balances, prices, synced, error, viewOnly, on
           <button className="btn glass" onClick={() => onGo('move', 'add')}>
             Add money
           </button>
+          {net.savings && (
+            <button className="btn glass" onClick={() => onGo('save')}>
+              Save
+            </button>
+          )}
           <button className="btn glass" onClick={() => onGo('move', 'send')}>
             Send
           </button>
@@ -100,6 +106,12 @@ const logoOf = (sym = '') => {
 
 export function Ticker({ asset }) {
   if (asset?.cash) return <span className="ticker mono cash">$</span>;
+  if (asset?.savings)
+    return (
+      <span className="ticker save" role="img" aria-label="Savings">
+        <I.Save width={18} height={18} />
+      </span>
+    );
   const logo = logoOf(asset?.symbol);
   if (logo) {
     const mark = `url(/logos/${logo.key}.svg)`;
@@ -164,9 +176,9 @@ export function Holdings({ net, balances, prices, synced }) {
             <div className="tr" key={asset.address}>
               <Ticker asset={asset} />
               <span className="grow">
-                <b>{asset.cash ? 'USDG' : asset.symbol}</b>
+                <b>{asset.cash ? 'USDG' : asset.savings ? 'Savings' : asset.symbol}</b>
                 <span className="muted sm num">
-                  {asset.cash ? asset.name : `${amt(value, asset)} shares${price != null ? ` · ${usd(price)}` : ''}`}
+                  {asset.cash || asset.savings ? asset.name : `${amt(value, asset)} shares${price != null ? ` · ${usd(price)}` : ''}`}
                 </span>
               </span>
               <Money value={v} className="right" />
@@ -220,11 +232,13 @@ function describe(net, h) {
     const inA = assetOf(net, h.assetIn);
     const outA = assetOf(net, h.assetOut);
     if (!inA || !outA) return { title: 'Trade', detail: '' };
+    if (outA.savings) return { title: 'Put into savings', detail: `${amt(h.amountSold, inA)} USDG` };
+    if (inA.savings) return { title: 'Took back from savings', detail: `${amt(h.amountOut, outA)} USDG` };
     if (inA.cash) return { title: `Bought ${outA.symbol}`, detail: `${amt(h.amountOut, outA)} for ${amt(h.amountSold, inA)} USDG` };
     return { title: `Sold ${inA.symbol}`, detail: `${amt(h.amountSold, inA)} for ${amt(h.amountOut, outA)} USDG` };
   }
   const a = h.asset && assetOf(net, h.asset);
-  const q = a ? `${amt(h.amount, a)} ${a.symbol}` : '';
+  const q = a ? `${amt(h.amount, a)} ${a.savings ? 'savings shares' : a.symbol}` : '';
   if (h.type === 'deposit') return { title: 'Added', detail: q };
   if (h.type === 'withdraw') return { title: 'Took out', detail: q };
   if (h.type === 'send') return { title: 'Sent privately', detail: q };
@@ -282,12 +296,13 @@ export function Activity({ net, history, synced }) {
   );
 }
 
-export function Visibility({ relayer }) {
+export function Visibility({ relayer, savings }) {
   const by = relayer ? 'sent by the relayer, not your wallet' : 'with your wallet as the sender';
   const lines = [
     ['Add money', 'Your wallet address and the amount. This step always comes from your wallet.'],
     ['Hold', 'Nothing. Balances and holdings are never on chain.'],
     ['Buy or sell', `The pair and the size, ${by}.`],
+    ...(savings ? [['Save', `That an amount went into the savings vault or came out, ${by}. Not whose it is.`]] : []),
     ['Send to a Tint user', `That a transfer happened${relayer ? ' and which token paid the fee' : ''}, ${by}. Not the amount or who got it.`],
     ['Take out', `The receiving address and the amount, ${by}.`],
   ];
@@ -377,14 +392,16 @@ export function AgentsGlance({ net, wallet, synced, tick, onGo }) {
       ) : !agents.length ? (
         <div className="glance-empty">
           <img src="/agent-mid.webp" alt="" />
-          <p className="muted sm">An agent buys stocks for you on a schedule, inside rules a proof checks on every trade. It can’t take money out.</p>
+          <p className="muted sm">{net.savings
+              ? 'An agent splits every payment between ready cash, savings and stocks, inside rules a proof checks. It can’t take money out.'
+              : 'An agent buys stocks for you on a schedule, inside rules a proof checks on every trade. It can’t take money out.'}
+          </p>
         </div>
       ) : (
         <div className="table">
           {agents.map((m) => {
-            const syms = m.rules.assets
-              .slice(1)
-              .filter((a) => a !== 0n)
+            const money = isMoneyPlan(m.plan);
+            const syms = stocksOf(m.rules, m.plan)
               .map((a) => assetOf(net, '0x' + a.toString(16).padStart(40, '0'))?.symbol)
               .filter(Boolean);
             const sells = Number(m.plan.takeProfitBps) || Number(m.plan.stopLossBps);
@@ -394,10 +411,18 @@ export function AgentsGlance({ net, wallet, synced, tick, onGo }) {
                 <span className="grow">
                   <b>{m.name || `Agent ${m.index + 1}`}</b>
                   <span className="muted sm num">
-                    {usd(Number(m.plan.amount) / 10 ** cash.decimals)} {EVERY[Number(m.plan.every)] ?? 'a round'} · {syms.join(' · ')}
+                    {money
+                      ? [
+                          m.plan.split.save && `${m.plan.split.save / 100}% saved`,
+                          m.plan.split.stocks && `${m.plan.split.stocks / 100}% stocks`,
+                          m.plan.interest === 'stocks' && `interest buys ${syms.length === 1 ? syms[0] : 'stocks'}`,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                      : `${usd(Number(m.plan.amount) / 10 ** cash.decimals)} ${EVERY[Number(m.plan.every)] ?? 'a round'} · ${syms.join(' · ')}`}
                   </span>
                 </span>
-                <span className={`state ${Number(m.rules.endsAt) * 1000 > Date.now() ? 'on' : ''}`}>{sells ? 'Buys and sells' : 'Buys'}</span>
+                <span className={`state ${Number(m.rules.endsAt) * 1000 > Date.now() ? 'on' : ''}`}>{money ? 'Splits payments' : sells ? 'Buys and sells' : 'Buys'}</span>
               </div>
             );
           })}

@@ -27,6 +27,7 @@ export default function Connect({ net, prices, relayer, onUnlock, status }) {
 
   const example = useMemo(() => exampleRun(), []);
   const first = net.assets.find((a) => !a.cash);
+  const saves = !!net.savings; // only promise savings where this network has them
 
   return (
     <div className="landing">
@@ -50,11 +51,12 @@ export default function Connect({ net, prices, relayer, onUnlock, status }) {
             <i className="dot live" /> Live on {net.label}
           </span>
           <h1>
-            A private agent that <span className="accent">buys stocks for you.</span>
+            A private agent that <span className="accent">{saves ? 'runs your money.' : 'buys stocks for you.'}</span>
           </h1>
           <p className="lead">
-            Set the rules once. Tint’s agent trades tokenized stocks on Robinhood Chain from an account only you can read. Nobody sees what
-            you hold.
+            {saves
+              ? 'Choose what to keep ready, what to save and which stocks to buy. It works inside your limits, and nobody can see your balance.'
+              : 'Set the rules once. Tint’s agent trades tokenized stocks on Robinhood Chain from an account only you can read. Nobody sees what you hold.'}
           </p>
           <div className="row gap wrap">
             <button className="btn light big" disabled={!!busy} onClick={() => go('injected')}>
@@ -105,42 +107,79 @@ export default function Connect({ net, prices, relayer, onUnlock, status }) {
             <LineChart values={example.values} marks={example.marks} height={230} />
             <span className="chart-note mono">Dots are the agent’s weekly buys</span>
           </div>
-          <div className="card pad preview-agent">
-            <div className="agent-head">
-              <img src="/agent-dark.webp" alt="" className="agent-face sm" />
-              <div className="grow">
-                <b className="agent-name">Weekly tech</b>
-                <span className="muted xs mono">Example agent</span>
+          {saves ? (
+            <div className="card pad preview-agent">
+              <div className="agent-head">
+                <img src="/agent-mid.webp" alt="" className="agent-face sm" />
+                <div className="grow">
+                  <b className="agent-name">Payday</b>
+                  <span className="muted xs mono">Example agent</span>
+                </div>
+                <span className="state on">Running</span>
               </div>
-              <span className="state on">Running</span>
+              <span className="label">$1,000.00 comes in</span>
+              {[
+                ['Stays ready', '$600.00'],
+                ['Goes to savings', '$300.00'],
+                ['Buys NVDA and SPY', '$100.00'],
+              ].map(([k, v]) => (
+                <div className="kv" key={k}>
+                  <span>{k}</span>
+                  <span className="num">{v}</span>
+                </div>
+              ))}
+              <span className="label">The proof enforces</span>
+              <div className="kv">
+                <span>Can use</span>
+                <span>Savings, NVDA, SPY</span>
+              </div>
+              <div className="kv">
+                <span>Most per move</span>
+                <span className="num">$500.00</span>
+              </div>
+              <div className="kv">
+                <span>Money out</span>
+                <span>Only to you</span>
+              </div>
             </div>
-            <span className="label">The proof enforces</span>
-            <div className="kv">
-              <span>Stocks</span>
-              <span>TSLA · PLTR · AMD</span>
+          ) : (
+            <div className="card pad preview-agent">
+              <div className="agent-head">
+                <img src="/agent-dark.webp" alt="" className="agent-face sm" />
+                <div className="grow">
+                  <b className="agent-name">Weekly tech</b>
+                  <span className="muted xs mono">Example agent</span>
+                </div>
+                <span className="state on">Running</span>
+              </div>
+              <span className="label">The proof enforces</span>
+              <div className="kv">
+                <span>Stocks</span>
+                <span>TSLA · PLTR · AMD</span>
+              </div>
+              <div className="kv">
+                <span>Most per buy</span>
+                <span className="num">$50.00</span>
+              </div>
+              <div className="kv">
+                <span>Money out</span>
+                <span>Only to you</span>
+              </div>
+              <span className="label">The plan</span>
+              <div className="kv">
+                <span>Every week</span>
+                <span className="num">$40.00</span>
+              </div>
+              <div className="kv">
+                <span>Take profit</span>
+                <span>+20%, sells half</span>
+              </div>
+              <div className="kv">
+                <span>Stop loss</span>
+                <span>−10%, sells all</span>
+              </div>
             </div>
-            <div className="kv">
-              <span>Most per buy</span>
-              <span className="num">$50.00</span>
-            </div>
-            <div className="kv">
-              <span>Money out</span>
-              <span>Only to you</span>
-            </div>
-            <span className="label">The plan</span>
-            <div className="kv">
-              <span>Every week</span>
-              <span className="num">$40.00</span>
-            </div>
-            <div className="kv">
-              <span>Take profit</span>
-              <span>+20%, sells half</span>
-            </div>
-            <div className="kv">
-              <span>Stop loss</span>
-              <span>−10%, sells all</span>
-            </div>
-          </div>
+          )}
         </section>
       </div>
 
@@ -150,8 +189,14 @@ export default function Connect({ net, prices, relayer, onUnlock, status }) {
         <div className="how">
           {[
             ['1', 'Add USDG', 'Move USDG from your wallet into your private balance. This is the one step the explorer ties to you.'],
-            ['2', 'Give an agent its rules', 'Which stocks, how much a week, the most per buy, when to take profit or cut a loss, and an end date.'],
-            ['3', 'It buys, a proof checks', 'Every trade carries a zero-knowledge proof that it followed the rules. A relayer sends it, so it doesn’t point back to you.'],
+            saves
+              ? ['2', 'Give an agent its rules', 'How much of every payment to keep ready, save and put in stocks, which stocks, the most per move, and an end date.']
+              : ['2', 'Give an agent its rules', 'Which stocks, how much a week, the most per buy, when to take profit or cut a loss, and an end date.'],
+            [
+              '3',
+              saves ? 'It moves, a proof checks' : 'It buys, a proof checks',
+              `Every ${saves ? 'move' : 'trade'} carries a zero-knowledge proof that it followed the rules. A relayer sends it, so it doesn’t point back to you.`,
+            ],
           ].map(([n, t, d]) => (
             <div className="card pad how-step" key={n}>
               <span className="n mono">{n}</span>
@@ -175,8 +220,8 @@ export default function Connect({ net, prices, relayer, onUnlock, status }) {
             </div>
             {[
               ['Balance', '$1,248.50'],
-              ['Holdings', 'TSLA, PLTR, AMD, USDG'],
-              ['Agent trades', 'Bought TSLA for $40.00'],
+              ['Holdings', saves ? 'Savings, NVDA, SPY, USDG' : 'TSLA, PLTR, AMD, USDG'],
+              ['Agent trades', saves ? 'Put $300.00 into savings' : 'Bought TSLA for $40.00'],
               ['Sends', '$120.00 to tint1q8…k2'],
             ].map(([k, v]) => (
               <div className="kv" key={k}>
@@ -193,7 +238,7 @@ export default function Connect({ net, prices, relayer, onUnlock, status }) {
             {[
               ['Balance', null],
               ['Holdings', null],
-              ['Agent trades', 'A swap on TSLA/USDG, sent by the relayer'],
+              ['Agent trades', saves ? '$299.50 went into a vault, sent by the relayer' : 'A swap on TSLA/USDG, sent by the relayer'],
               ['Sends', 'A transfer happened'],
             ].map(([k, v]) => (
               <div className="kv" key={k}>

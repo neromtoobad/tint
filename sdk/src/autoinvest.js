@@ -15,11 +15,19 @@
 //   stopLossBps     sell everything when a stock is down this much (0 or missing: never)
 
 import { normalizeRules } from './agent.js';
+import { SAVINGS, SAVINGS_SLIPPAGE_BPS } from './savings.js';
 import { amountSold } from './swap.js';
 
 const ONE = 10n ** 18n; // price scale: cash units per stock unit, times 1e18
 const toAddr = (x) => '0x' + BigInt(x).toString(16).padStart(40, '0');
 const bps = (x) => BigInt(x ?? 0);
+
+/** The stocks in the rules: everything after cash, except the plan's savings vault. */
+export const stocksOf = (rules, plan) =>
+  rules.assets
+    .slice(1)
+    .map(BigInt)
+    .filter((a) => a !== 0n && a !== BigInt(plan?.savings ?? 0));
 
 /** True when the plan sells at all. */
 export const planSells = (plan) => bps(plan?.takeProfitBps) > 0n || bps(plan?.stopLossBps) > 0n;
@@ -77,7 +85,7 @@ export function positions({ wallet, rules }) {
 }
 
 /** The most one agent trade can sell: its two biggest notes (an agent can't combine notes). */
-function sellable(wallet, asset) {
+export function sellable(wallet, asset) {
   return wallet
     .unspent(asset)
     .sort((a, b) => (a.amount > b.amount ? -1 : 1))
@@ -105,7 +113,7 @@ export async function planSales({ wallet, rules, plan, quote, relayerFee, swapFe
   const tpSell = bps(plan.takeProfitSellBps ?? 5000);
   const sl = bps(plan.stopLossBps);
   const pos = positions({ wallet, rules });
-  for (const stock of rules.assets.slice(1).map(BigInt).filter((a) => a !== 0n)) {
+  for (const stock of stocksOf(rules, plan)) {
     const held = wallet.unspent(stock).reduce((s, n) => s + n.amount, 0n);
     const p = pos.get(stock);
     if (!held || !p || !p.shares || !p.cost) continue; // nothing bought here, so no cost to compare with
@@ -140,7 +148,7 @@ export async function planSales({ wallet, rules, plan, quote, relayerFee, swapFe
 /** The buys for one round: plan.amount split evenly over the picked stocks, each capped at maxBuy. */
 export function planRound({ wallet, rules, plan }) {
   const cash = BigInt(rules.assets[0]);
-  const stocks = rules.assets.slice(1).filter((a) => BigInt(a) !== 0n);
+  const stocks = stocksOf(rules, plan);
   if (!stocks.length) return { buys: [], cashLeft: 0n, reason: 'No stocks in the rules.' };
   const have = wallet.unspent(cash).reduce((s, n) => s + n.amount, 0n);
   let each = BigInt(plan.amount) / BigInt(stocks.length);
@@ -162,18 +170,21 @@ const pct = (b) => `${b >= 0 ? 'up' : 'down'} ${(Math.abs(b) / 100).toFixed(1)}%
  * Prices one trade, proves it and sends it through the relayer. Returns the
  * trade, or null when it was skipped (fee over the cap, no market).
  */
-async function trade(t, { wallet, rules, plan, relayer, swapFeeBps, quote, relayerFee, submit, log, now }) {
+export async function trade(t, { wallet, rules, plan, relayer, swapFeeBps, quote, relayerFee, submit, log, now }) {
   const fee = await relayerFee(t.assetIn);
   if (fee * 10_000n > t.amountIn * BigInt(rules.maxFeeBps)) {
     log(`Skipped a ${t.amountIn} trade of ${t.assetIn}: the relayer fee (${fee}) is over the rules' fee cap.${t.why ? '' : ' Raise the amount per round.'}`);
     return null;
   }
-  const q = await quote(t.assetIn, t.assetOut, amountSold(t.amountIn, fee, swapFeeBps));
+  // Tint takes no swap fee on savings, so those are priced on everything after the relayer's fee.
+  const q = await quote(t.assetIn, t.assetOut, amountSold(t.amountIn, fee, t.kind ? 0n : swapFeeBps));
   if (!q || q.amountOut === 0n) {
     log(`Skipped ${t.why ? t.assetIn : t.assetOut}: no market right now.`);
     return null;
   }
-  const minOut = (q.amountOut * (10_000n - BigInt(plan.slippageBps ?? 100))) / 10_000n;
+  const savings = q.fee === SAVINGS;
+  const slippage = savings ? SAVINGS_SLIPPAGE_BPS : BigInt(plan.slippageBps ?? 100);
+  const minOut = (q.amountOut * (10_000n - slippage)) / 10_000n;
   const deadline = BigInt(Math.min(now + 600, Number(rules.endsAt)));
   const action = wallet.swap({ assetIn: t.assetIn, assetOut: t.assetOut, amountIn: t.amountIn, minOut, poolFee: q.fee, deadline, relayer, fee });
   const { hash, block, receipt } = await submit(action);
@@ -181,7 +192,9 @@ async function trade(t, { wallet, rules, plan, relayer, swapFeeBps, quote, relay
   await (mined !== undefined && wallet.syncPast ? wallet.syncPast(mined) : wallet.sync());
   const swap = wallet.swapsByTx.get(hash);
   const done = { ...t, fee, minOut, hash, amountOut: swap?.amountOut };
-  if (t.why) log(`Sold ${t.amountIn} of ${t.assetIn} for ${swap?.amountOut ?? '?'} (${t.why}, ${pct(t.changeBps)}) in ${hash}`);
+  if (t.kind === 'save') log(`Saved ${t.amountIn} (fee ${fee}) in ${hash}`);
+  else if (t.kind === 'interest') log(`Took ${swap?.amountOut ?? '?'} of interest out of savings in ${hash}`);
+  else if (t.why) log(`Sold ${t.amountIn} of ${t.assetIn} for ${swap?.amountOut ?? '?'} (${t.why}, ${pct(t.changeBps)}) in ${hash}`);
   else log(`Bought ${swap?.amountOut ?? '?'} of ${t.assetOut} for ${t.amountIn} (fee ${fee}) in ${hash}`);
   return done;
 }

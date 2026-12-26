@@ -14,3 +14,4 @@ web/dist/
 web/public/circuits/
 web/src/deployments/31337.json
 !.env.example
+tools/.rpc-cache/

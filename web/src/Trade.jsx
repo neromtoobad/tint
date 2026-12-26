@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { formatUnits } from 'viem';
 import { amountSold } from '@tint/sdk';
 import { cashOf, priceHistory, quote, swapFeeBps } from './chain.js';
-import { ensureAllowance, relayerFee, runAction, tokenBalance } from './engine.js';
+import { ensureAllowance, relayerFee, runAction, tokenBalance, syncWallet } from './engine.js';
 import { amt, friendly, parseAmount, short, toNumber, usd } from './format.js';
 import { LineChart } from './chart.jsx';
 import { Markets, Money, Ticker } from './parts.jsx';
@@ -16,7 +16,7 @@ const TABS = [
 ];
 const SLIPPAGE_BPS = 100n; // 1%
 
-const STAGES = {
+export const STAGES = {
   approve: 'Allow Tint to move this token',
   prove: 'Making the proof on this device',
   sign: 'Confirm in your wallet',
@@ -161,7 +161,7 @@ export default function Trade({ net, wallet, session, address, balances, prices,
     try {
       const account = session.account;
       const walletClient = session.walletClient;
-      await wallet.sync();
+      await syncWallet(net, wallet);
       // fee and relayer are fixed inside the proof, so take a fresh fee now
       const f = relayed ? await relayerFee(relayer, inAsset.address) : 0n;
       const via = relayed ? { relayer: relayer.relayer, fee: f } : {};
@@ -460,7 +460,7 @@ function MoveNote({ tab, relayed }) {
   );
 }
 
-function Progress({ run, tab, net }) {
+export function Progress({ run, tab, net }) {
   const order = tab === 'add' ? ['approve', 'prove', 'sign', 'mine', 'done'] : ['prove', run.relayed ? 'relay' : 'sign', 'mine', 'done'];
   const at = order.indexOf(run.stage);
   return (

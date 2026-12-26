@@ -17,6 +17,15 @@ export const Trade = (p) => (
   </svg>
 );
 
+// Coins stacking up: savings.
+export const Save = (p) => (
+  <svg {...base} {...p}>
+    <ellipse cx="12" cy="6.5" rx="7" ry="2.8" />
+    <path d="M5 6.5v5.5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6.5" />
+    <path d="M5 12v5.5c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V12" />
+  </svg>
+);
+
 export const Move = (p) => (
   <svg {...base} {...p}>
     <rect x="3.5" y="6" width="17" height="12.5" rx="3" />

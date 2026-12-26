@@ -8,6 +8,7 @@ COPY contracts/deployments/46630.json contracts/deployments/46630.json
 COPY relayer/package.json relayer/package-lock.json relayer/
 COPY relayer/src relayer/src
 WORKDIR /app/relayer
-RUN npm ci --omit=dev
+# the sdk is linked, not copied, so it looks for viem in /app/node_modules
+RUN npm ci --omit=dev && ln -s /app/relayer/node_modules /app/node_modules
 ENV DEPLOYMENT=../contracts/deployments/46630.json TRUST_PROXY=1
 CMD ["node", "src/server.js"]

@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createWalletClient, custom, http, numberToHex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { KEY_MESSAGE, TintWallet, importViewingKey, initHash, keysFromSignature } from '@tint/sdk';
-import { pickNetwork, priceOf } from './chain.js';
-import { relayerInfo, warmProvers } from './engine.js';
+import { allAssets, pickNetwork, priceOf } from './chain.js';
+import { relayerInfo, warmProvers, syncWallet } from './engine.js';
 import { short } from './format.js';
 import Connect from './Connect.jsx';
 import Trade from './Trade.jsx';
 import Agents from './Agents.jsx';
+import Save from './Save.jsx';
 import { Desk, Keys, Visibility } from './parts.jsx';
 import * as I from './icons.jsx';
 
@@ -29,7 +30,7 @@ export default function App() {
     if (!wallet || syncing.current) return;
     syncing.current = true;
     try {
-      await wallet.sync();
+      await syncWallet(net, wallet);
       setSyncError(null);
       setTick((t) => t + 1);
     } catch (e) {
@@ -73,7 +74,7 @@ export default function App() {
     let stop = false;
     let retry;
     const load = async () => {
-      const entries = await Promise.all(net.assets.map(async (a) => [a.address.toLowerCase(), await priceOf(net, a).catch(() => null)]));
+      const entries = await Promise.all(allAssets(net).map(async (a) => [a.address.toLowerCase(), await priceOf(net, a).catch(() => null)]));
       if (stop) return;
       setPrices(Object.fromEntries(entries));
       // a cold RPC (or a fresh local fork) can time out the first quotes; try again soon
@@ -141,7 +142,7 @@ export default function App() {
     return <Connect net={net} prices={prices} relayer={relayer} onUnlock={unlock} status={<StatusLine net={net} relayer={relayer} block={null} />} />;
   }
 
-  const pages = PAGES.filter((p) => !session.viewOnly || p.viewOnly);
+  const pages = PAGES.filter((p) => (!session.viewOnly || p.viewOnly) && (!p.savings || net.savings));
   const current = pages.find((p) => p.key === page) ? page : 'home';
   const go = (key, tab) => {
     setPage(key);
@@ -187,15 +188,27 @@ export default function App() {
           <Trade key={`move-${tab}`} {...props} tabs={['add', 'send', 'out']} initialTab={tab ?? 'add'} />
         </Page>
       )}
+      {current === 'save' && (
+        <Page title="Save" sub="Put USDG from your private balance into a savings vault, and take it back out the same way.">
+          <Save {...props} />
+        </Page>
+      )}
       {current === 'agents' && (
-        <Page title="Agents" sub="An agent buys stocks for you on a schedule, from its own private account, inside rules a proof enforces.">
+        <Page
+          title="Agents"
+          sub={
+            net.savings
+              ? 'An agent runs an account for you: it splits every payment between ready cash, savings and stocks, inside rules a proof enforces.'
+              : 'An agent buys stocks for you on a schedule, from its own private account, inside rules a proof enforces.'
+          }
+        >
           <Agents {...props} />
         </Page>
       )}
       {current === 'privacy' && (
         <Page title="Privacy and keys" sub="What anyone watching the chain can see, and the keys that let you share your history.">
           <div className="two">
-            <Visibility relayer={relayer} />
+            <Visibility relayer={relayer} savings={!!net.savings} />
             {session.viewOnly ? (
               <section className="card pad">
                 <h3>Read only</h3>
@@ -225,6 +238,7 @@ export default function App() {
 const PAGES = [
   { key: 'home', label: 'Portfolio', short: 'Home', Icon: I.Home, viewOnly: true },
   { key: 'trade', label: 'Trade', short: 'Trade', Icon: I.Trade },
+  { key: 'save', label: 'Save', short: 'Save', Icon: I.Save, savings: true },
   { key: 'move', label: 'Move money', short: 'Money', Icon: I.Move },
   { key: 'agents', label: 'Agents', short: 'Agents', Icon: I.Agent },
   { key: 'privacy', label: 'Privacy and keys', short: 'Privacy', Icon: I.EyeOff, viewOnly: true },

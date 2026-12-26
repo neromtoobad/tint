@@ -1,6 +1,8 @@
 # Tint — build plan
 
-**Tint is a private AI agent that invests in stocks for you, on Robinhood Chain.** You set the rules once (which stocks, how much a week, the most per trade, until when). The agent buys and sells inside those rules, and nobody watching the chain can see your strategy, what you hold or that the trades are yours. Underneath is a private stock account (USDG and stock tokens in one hidden balance) that you can also trade from by hand, send from and take money out of.
+**Tint is a private agent that runs your money, on Robinhood Chain.** You choose what to keep ready, what to save and which stocks to buy. Every payment into the agent's account is split that way, inside rules a proof enforces, and nobody watching the chain can see your balance or that the moves are yours. Underneath is a private account (USDG, savings and stock tokens in one hidden balance) that you can also use by hand.
+
+(Changed Dec 25: the pitch was "invests in stocks for you". Stocks alone are something few people touch every week; getting paid, setting money aside and spending are. The name, mascot and look stay.)
 
 The agent is the headline; the account is what it runs on. (Changed Nov 18: Tint used to be pitched as "a private stock wallet with agents". A private wallet alone is what Rooq and Gloam already say.)
 
@@ -21,6 +23,8 @@ Private sending only helps when the other person also uses Tint, and privacy is 
 | Private balance | both | One balance with USDG and stocks. Hidden on chain. |
 | **Private stock buying** | Rooq | Buy and sell NVDA, SPY, TSLA and others from inside the private balance. The market sees that the Tint pool traded, not who did. |
 | **Private AI agent** | new | Give an agent a budget and rules (which stocks, max per trade, end date). It buys and sells for you. Only your key can take money out. Nobody can see what it holds. |
+| **Split payments** | new (Dec 25) | Every payment into the agent's account is split: some stays ready, some goes to savings, some buys stocks. Anyone can pay its address. |
+| **Private savings** | new (Dec 25) | USDG in the chain's biggest savings vault, held inside the private balance. What it earns can buy the stocks. |
 | **Auto-invest** | new | The same agent with no AI: "put $20 into my basket every day" or "keep my basket at equal weight". |
 | Use from Claude / Telegram | Merrymen | Ask "how is my agent doing?" or "buy $50 of NVDA" in chat. These tools can only trade, never withdraw. |
 | Viewing key + tax report | new | Give an accountant a key that only lets them read your history, or download a CSV. Later: prove your money did not come from a flagged address without showing your wallet. |
@@ -132,6 +136,9 @@ The token launches with something people can use, not just a landing page. Rooq 
 | ✅ | **Agent accounts** (done Nov 18 on the fork): `agent_swap` / `agent_transact` circuits, `agentSwap` / `agentTransact` in the pool, auto-invest rounds (no AI), the Node runner and the wallet's Agents panel. The agent key can only trade inside the rules; leaving the account needs the spend key too | An agent funded by a private send bought NVDA and TSLA through the relayer on schedule, the agent key alone was refused, and stop brought everything back |
 | next | **AI agent mode** on top of the same rules ("the model suggests, the code decides, the proof enforces"), selling by plan, then the Telegram bot and Claude connector. Needs a working Anthropic API key | The model's pick goes through the same rule checks and proof |
 | ✅ | **Testnet deploy** (done Nov 19): TintPool, tree, the four verifiers and TestUSDG on Robinhood Chain testnet (46630), all verified on the explorer; five tUSDG/stock test pools seeded with Robinhood's test stocks; relayer, runner and web pointed at it (`dev:testnet`) | The agent loop ran on testnet through the relayer: fund, two `agentSwap` buys, the agent key refused, stop (tx links in the README) |
+| ✅ | **Savings and payment splitting** (done Dec 25 on the fork): the pool can move USDG into an ERC-4626 vault and back, a money plan splits every payment, interest can buy the stocks, and the wallet has a Save page. No circuit changed | A payment from someone else is split by the runner, and interest buys a stock without touching what was put in |
+| ✅ | **Savings on testnet** (done Dec 25): a new pool, a labelled test vault, and the relayer moved to them | The money agent loop ran on testnet through the hosted relayer (tx links in the README) |
+| ✅ | **Hosted wallet switched over** (done Dec 25) to the new contracts | tint.nerom.site serves the new build and reads the new pool |
 | then | **Host it**: the web app at tint.trade, the relayer and a runner on a server, pointed at testnet. Needs the domain | The agent and the manual loop run on the live site |
 | **launch** | Launch **$TINT on Pons**. Same hour: a 30–45 s recording of a private agent trading on testnet, links to the app, repo and contracts | Token live, app live, fee wallet public |
 | after | Private send links, pay in stocks, tax CSV, opt-in agent scoreboard | A new user trades and sends privately with zero ETH |
@@ -151,6 +158,7 @@ Testing uses `anvil --fork-url https://rpc.mainnet.chain.robinhood.com`, so swap
 ## Risks
 
 - **Unaudited ZK code holding real money.** Keep caps low and say so clearly on the site.
+- **The savings vault can lose money or lock up.** Its borrowers can default, and withdrawals wait when all its cash is lent out. Say so where people save, show the past rate as measured, and never promise one.
 - **Agents lose money.** No limit fixes bad judgement. Show losses and refused trades as plainly as wins, start on fake money, and never promise returns.
 - **Hosted agents see their own account.** The hosted worker and the AI provider see the agent account's holdings (not your main balance and not who you are). Say so, and offer the run-it-yourself option.
 - **AI cost.** Each AI review costs money. Cap reviews per agent per day; holders get more.

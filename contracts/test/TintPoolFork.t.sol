@@ -28,11 +28,15 @@ contract TintPoolForkTest is TintPoolBase {
     address constant TSLA = 0x322F0929c4625eD5bAd873c95208D54E1c003b2d;
     address constant UNISWAP_FACTORY = 0x1f7d7550B1b028f7571E69A784071F0205FD2EfA;
     address constant QUOTER_V2 = 0x33e885eD0Ec9bF04EcfB19341582aADCb4c8A9E7;
+    address constant STEAK_USDG = 0xBeEff033F34C046626B8D0A041844C5d1A5409dd;
     bool forked;
 
     function setUp() public {
         if (!vm.envOr("FORK_TESTS", false)) return;
-        vm.createSelectFork("robinhood");
+        // FORK_BLOCK pins the block, so every test shares one download of the chain's state.
+        uint256 at = vm.envOr("FORK_BLOCK", uint256(0));
+        if (at == 0) vm.createSelectFork("robinhood");
+        else vm.createSelectFork("robinhood", at);
         assertEq(block.chainid, 4663);
         forked = true;
         _deploy(UNISWAP_FACTORY);
@@ -149,5 +153,35 @@ contract TintPoolForkTest is TintPoolBase {
         assertEq(got, quote);
         assertEq(IERC20(TSLA).balanceOf(address(pool)), got);
         console.log("100 USDG bought TSLA (1e-6)", got / 1e12);
+    }
+
+    /// Private savings in the real Steakhouse USDG vault: in, 30 days, and back out.
+    function test_fork_saveInSteakhouseUsdg() public {
+        if (!forked) { vm.skip(true); return; }
+        vm.startPrank(owner);
+        pool.addSavingsVault(STEAK_USDG);
+        pool.configureAsset(STEAK_USDG, true, 1_000e18, 10_000e18);
+        vm.stopPrank();
+        deal(USDG, alice, 300e6);
+        vm.prank(alice);
+        IERC20(USDG).approve(address(pool), type(uint256).max);
+        TintPool.ExtData memory dext = _ext(address(0), address(0), 0);
+        TintPool.Proof memory dep = _prove(uint160(USDG), 300e6, 0, _none(), _outs(Out(300e6, 0, 1)), dext);
+        _send(dep, dext, alice);
+
+        TintPool.SwapExt memory ext = _swapExt(0);
+        TintPool.SwapProof memory save = _proveSwap(USDG, STEAK_USDG, 300e6, 1, _ins(In(300e6, 1, 0)), 2, 3, ext);
+        (uint256 shares, uint256 gasUsed) = _sendSwap(save, ext, relayer);
+        console.log("private save gas (real vault)", gasUsed);
+        assertEq(IERC20(STEAK_USDG).balanceOf(address(pool)), shares);
+        assertEq(IERC20(USDG).balanceOf(address(pool)), 0);
+
+        vm.warp(block.timestamp + 30 days);
+        TintPool.SwapExt memory ext2 = _swapExt(0);
+        TintPool.SwapProof memory back = _proveSwap(STEAK_USDG, USDG, shares, 300e6, _ins(In(shares, 3, 3)), 4, 5, ext2);
+        (uint256 cash,) = _sendSwap(back, ext2, relayer);
+        console.log("300 USDG after 30 days (1e-6)", cash);
+        assertGt(cash, 300e6);
+        assertEq(IERC20(STEAK_USDG).balanceOf(address(pool)), 0);
     }
 }

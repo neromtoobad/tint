@@ -1,6 +1,6 @@
 // Networks, listed stocks and prices.
 import { createPublicClient, defineChain, http, parseAbiItem, parseUnits } from 'viem';
-import { tintPoolAbi } from '@tint/sdk';
+import { savingsRate, savingsReader, tintPoolAbi } from '@tint/sdk';
 
 const deployments = Object.fromEntries(
   Object.values(import.meta.glob('./deployments/*.json', { eager: true, import: 'default' }))
@@ -78,9 +78,13 @@ export const networks = Object.values(NETWORKS)
       nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
       rpcUrls: { default: { http: [d.rpc ?? n.rpc] } },
     });
+    const client = createPublicClient({ chain, transport: http(undefined, { timeout: 30_000 }), pollingInterval: 1_000 });
     return {
       ...n,
       chain,
+      // the savings vault, where this deployment has one: { address, symbol, name, decimals }
+      savings: d.savings ? { ...d.savings, cash: false, savings: true } : null,
+      vault: d.savings ? savingsReader(client, d.savings.address) : null,
       assets: n.assets ?? fromDeployment(d),
       explorer: n.explorer ?? d.explorer ?? null,
       quoter: n.quoter ?? d.quoter,
@@ -91,7 +95,7 @@ export const networks = Object.values(NETWORKS)
       testCash: d.assets?.find((a) => a.cash && /Test/.test(a.name ?? ''))?.address ?? null,
       pool: d.pool,
       startBlock: BigInt(d.startBlock ?? 0),
-      client: createPublicClient({ chain, transport: http(undefined, { timeout: 30_000 }), pollingInterval: 1_000 }),
+      client,
     };
   });
 
@@ -101,7 +105,9 @@ export function pickNetwork() {
   return networks.find((n) => n.id === want) ?? networks[0];
 }
 
-export const assetOf = (net, address) => net.assets.find((a) => a.address.toLowerCase() === String(address).toLowerCase());
+/** Everything the balance can hold: cash, stocks and, where there is one, the savings vault. */
+export const allAssets = (net) => (net.savings ? [...net.assets, net.savings] : net.assets);
+export const assetOf = (net, address) => allAssets(net).find((a) => a.address.toLowerCase() === String(address).toLowerCase());
 export const cashOf = (net) => net.assets.find((a) => a.cash);
 
 const quoterAbi = [
@@ -132,9 +138,11 @@ const quoterAbi = [
 
 const FEE_TIERS = [500, 3000, 10000];
 
-/** Best Uniswap v3 quote across fee tiers: { amountOut, poolFee } or null if no market. */
+/** Best Uniswap v3 quote across fee tiers: { amountOut, poolFee } or null if no market. Savings are priced by the vault. */
 export async function quote(net, tokenIn, tokenOut, amountIn) {
   if (amountIn <= 0n) return null;
+  const saved = await net.vault?.quote(tokenIn, tokenOut, amountIn);
+  if (saved) return { amountOut: saved.amountOut, poolFee: saved.fee };
   const tries = await Promise.allSettled(
     FEE_TIERS.map((fee) =>
       net.client
@@ -157,10 +165,22 @@ export async function swapFeeBps(net) {
   return BigInt(await net.client.readContract({ address: net.pool, abi: tintPoolAbi, functionName: 'swapFeeBps' }));
 }
 
+const rates = new Map();
+/** What the savings vault paid over the last 30 days, per year (a test vault's rate is fixed). Read once per visit. */
+export function savingsRateOf(net) {
+  if (!rates.has(net.id)) {
+    const p = net.savings.testRateBps ? Promise.resolve(net.savings.testRateBps / 10_000) : savingsRate(net.client, net.savings.address);
+    p.catch(() => rates.delete(net.id));
+    rates.set(net.id, p);
+  }
+  return rates.get(net.id);
+}
+
 /** Dollar price of one share (from selling 0.01 share), as a number. Null if there's no market. */
 export async function priceOf(net, asset) {
   const cash = cashOf(net);
   if (asset.cash) return 1;
+  if (asset.savings) return Number(await net.vault.valueOf(10n ** BigInt(asset.decimals))) / 10 ** cash.decimals;
   const q = await quote(net, asset.address, cash.address, parseUnits('0.01', asset.decimals));
   if (!q) return null;
   return (Number(q.amountOut) / 10 ** cash.decimals) * 100;

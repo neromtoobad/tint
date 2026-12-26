@@ -241,6 +241,31 @@ export class TintWallet {
     return items.reverse();
   }
 
+  /**
+   * What each transaction changed in this account, oldest first, read from our
+   * own notes and nothing else: { tx, spent, delta: Map(asset -> +/- amount) }.
+   * `spent` is false when we only gained notes, i.e. somebody paid us. Unlike
+   * history(), nobody can skew it by putting odd public amounts next to a
+   * payment, so money plans are worked out from this.
+   */
+  flows() {
+    const byTx = new Map();
+    const at = (tx) => {
+      if (!byTx.has(tx)) byTx.set(tx, { tx, spent: false, delta: new Map() });
+      return byTx.get(tx);
+    };
+    const add = (f, asset, x) => f.delta.set(asset, (f.delta.get(asset) ?? 0n) + x);
+    for (const n of this.notes) {
+      if (n.amount > 0n) add(at(n.txHash), n.asset, n.amount);
+      if (n.spentTx) {
+        const f = at(n.spentTx);
+        f.spent = true;
+        add(f, n.asset, -n.amount);
+      }
+    }
+    return this.txOrder.filter((tx) => byTx.has(tx)).map((tx) => byTx.get(tx));
+  }
+
   // ---------------------------------------------------------------- actions
 
   _pick(asset, amount) {

@@ -84,6 +84,13 @@ export const tintPoolAbi = [
   },
   {
     type: 'function',
+    name: 'savingsCash',
+    stateMutability: 'view',
+    inputs: [{ type: 'address' }],
+    outputs: [{ type: 'address' }],
+  },
+  {
+    type: 'function',
     name: 'nullifierSpent',
     stateMutability: 'view',
     inputs: [{ type: 'uint256' }],
@@ -137,6 +144,8 @@ export const tintPoolAbi = [
     ],
   },
   { type: 'error', name: 'PartialFill', inputs: [] },
+  { type: 'error', name: 'NotASavingsVault', inputs: [] },
+  { type: 'error', name: 'VaultMismatch', inputs: [] },
 ];
 
 export const erc20Abi = [

@@ -19,11 +19,13 @@ SPY=0x117cc2133c37B721F49dE2A7a74833232B3B4C0C
 META=0xc0D6457C16Cc70d6790Dd43521C899C87ce02f35
 AMZN=0x12f190a9F9d7D37a250758b26824B97CE941bF54
 GOOGL=0x2e0847E8910a9732eB3fb1bb4b70a580ADAD4FE3
+STEAK_USDG=0xBeEff033F34C046626B8D0A041844C5d1A5409dd # Steakhouse USDG, the savings vault
 
 cd "$(dirname "$0")/../contracts"
 [ "$(cast chain-id --rpc-url "$RPC")" = "31337" ] || { echo "start anvil with --chain-id 31337 first"; exit 1; }
 
 START=$(cast block-number --rpc-url "$RPC")
+SAVINGS_VAULT=$STEAK_USDG \
 UNISWAP_FACTORY=0x1f7d7550B1b028f7571E69A784071F0205FD2EfA \
 ASSETS=$USDG,$NVDA,$TSLA,$SPY,$META,$AMZN,$GOOGL \
 MAX_DEPOSITS=1000000000,10000000000000000000,10000000000000000000,10000000000000000000,10000000000000000000,10000000000000000000,10000000000000000000 \
@@ -34,10 +36,11 @@ forge script script/Deploy.s.sol --rpc-url "$RPC" --private-key $DEPLOYER_KEY --
 SLOT=$(TOKEN=$USDG HOLDER=$USER forge script script/BalanceSlot.s.sol --rpc-url "$RPC" 2>/dev/null | grep -oE '0x[0-9a-f]{64}' | tail -1)
 cast rpc anvil_setStorageAt $USDG "$SLOT" $(cast to-uint256 2000000000) --rpc-url "$RPC" >/dev/null
 echo "test account $USER has $(cast call $USDG 'balanceOf(address)(uint256)' $USER --rpc-url "$RPC") USDG units"
-python3 - "$START" <<'PY'
+python3 - "$START" "$STEAK_USDG" <<'PY'
 import json, sys
 p = 'deployments/31337.json'
 d = json.load(open(p)); d['startBlock'] = int(sys.argv[1]); d['rpc'] = 'http://127.0.0.1:8545'
+d['savings'] = {'address': sys.argv[2], 'symbol': 'steakUSDG', 'name': 'Steakhouse USDG', 'decimals': 18}
 json.dump(d, open(p, 'w'), indent=2)
 print(json.dumps(d, indent=2))
 PY

@@ -19,6 +19,7 @@
   "exports": {
     ".": "./src/index.js",
     "./node": "./src/node.js",
-    "./abi": "./src/abi.js"
+    "./abi": "./src/abi.js",
+    "./savings": "./src/savings.js"
   }
 }

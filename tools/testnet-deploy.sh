@@ -2,11 +2,15 @@
 # Deploys Tint to Robinhood Chain testnet (chain 46630):
 #   1. TestUSDG and a full-range tUSDG/stock "test pool" on the testnet's Uniswap v3
 #      for each of Robinhood's test stock tokens the deployer holds (SeedTestnet.s.sol)
-#   2. the verifiers, pool and tree, listing tUSDG and those stocks (Deploy.s.sol)
-#   3. source verification on the testnet explorer (Blockscout)
+#   2. TestVault, a savings vault over tUSDG that pays a fixed rate in test cash (DeployTestVault.s.sol)
+#   3. the verifiers, pool and tree, listing tUSDG, those stocks and the vault (Deploy.s.sol)
+#   4. source verification on the testnet explorer (Blockscout)
 # and writes contracts/deployments/46630.json (+ a copy for the web app).
 #
 #   DEPLOYER_KEY=0x… ./tools/testnet-deploy.sh
+#
+# REUSE=1 skips step 1 and keeps the test cash and pools in deployments/46630-seed.json,
+# for a new version of Tint. It needs no stock tokens.
 #
 # The deployer needs testnet ETH and the stock tokens from
 # https://faucet.testnet.chain.robinhood.com. FORK=1 runs the same steps against
@@ -43,9 +47,16 @@ fi
 ME=$(cast wallet address --private-key "$DEPLOYER_KEY")
 echo "deployer $ME: $(cast balance "$ME" --ether --rpc-url "$RPC") ETH"
 
-# Seed only the stocks the deployer holds.
+SEED=deployments/46630-seed.json
+if [ "${REUSE:-}" = "1" ]; then KEPT=$(python3 -c "import json; print(' '.join(json.load(open('$SEED'))['stocks']).lower())"); fi
+
+# Seed only the stocks the deployer holds, or keep the ones already seeded.
 S_TOKENS=() S_PRICES=() S_SHARES=() S_SYMBOLS=()
 for i in "${!TOKENS[@]}"; do
+  if [ "${REUSE:-}" = "1" ]; then
+    if [[ " $KEPT " == *" $(echo "${TOKENS[$i]}" | tr A-F a-f) "* ]]; then S_TOKENS+=("${TOKENS[$i]}"); S_SYMBOLS+=("${SYMBOLS[$i]}"); fi
+    continue
+  fi
   bal=$(cast call "${TOKENS[$i]}" 'balanceOf(address)(uint256)' "$ME" --rpc-url "$RPC" | awk '{print $1}')
   echo "  ${SYMBOLS[$i]}: $bal"
   if [ "$bal" != "0" ]; then S_TOKENS+=("${TOKENS[$i]}"); S_PRICES+=("${PRICES[$i]}"); S_SHARES+=("$bal"); S_SYMBOLS+=("${SYMBOLS[$i]}"); fi
@@ -57,15 +68,19 @@ VERIFY=()
 [ "${FORK:-}" = "1" ] || VERIFY=(--verify --verifier blockscout --verifier-url "$EXPLORER/api/")
 
 START=$(cast block-number --rpc-url "$RPC")
+if [ "${REUSE:-}" != "1" ]; then
 NPM=$NPM STOCKS=$(join "${S_TOKENS[@]}") PRICES=$(join "${S_PRICES[@]}") SHARES=$(join "${S_SHARES[@]}") USDG=${USDG:-} \
   forge script script/SeedTestnet.s.sol --rpc-url "$RPC" --private-key "$DEPLOYER_KEY" --broadcast --slow -q ${VERIFY[@]+"${VERIFY[@]}"}
+fi
 USDG=$(python3 -c "import json; print(json.load(open('deployments/46630-seed.json'))['usdg'])")
+USDG=$USDG forge script script/DeployTestVault.s.sol --rpc-url "$RPC" --private-key "$DEPLOYER_KEY" --broadcast --slow -q ${VERIFY[@]+"${VERIFY[@]}"}
+VAULT=$(python3 -c "import json; print(json.load(open('$SEED'))['vault'])")
 
 # Caps: 1,000 tUSDG per deposit, 100,000 in the pool; 10 / 1,000 shares per stock.
 N=${#S_TOKENS[@]}
 MAXD=1000000000 MAXP=100000000000
 for _ in $(seq "$N"); do MAXD="$MAXD,10000000000000000000"; MAXP="$MAXP,1000000000000000000000"; done
-UNISWAP_FACTORY=$FACTORY ASSETS=$USDG,$(join "${S_TOKENS[@]}") MAX_DEPOSITS=$MAXD MAX_POOL=$MAXP \
+UNISWAP_FACTORY=$FACTORY ASSETS=$USDG,$(join "${S_TOKENS[@]}") MAX_DEPOSITS=$MAXD MAX_POOL=$MAXP SAVINGS_VAULT=$VAULT \
   forge script script/Deploy.s.sol --rpc-url "$RPC" --private-key "$DEPLOYER_KEY" --broadcast --slow -q ${VERIFY[@]+"${VERIFY[@]}"}
 
 python3 - "$START" "$RPC" "$QUOTER" "$NPM" "$EXPLORER" "$USDG" "$(join "${S_SYMBOLS[@]}")" "$(join "${S_TOKENS[@]}")" <<'PY'
@@ -75,6 +90,7 @@ d = json.load(open('deployments/46630.json'))
 seed = json.load(open('deployments/46630-seed.json'))
 d.update(startBlock=int(start), rpc=rpc,
          quoter=quoter, positionManager=npm, explorer=explorer, testPools=seed['pools'],
+         savings={'address': seed['vault'], 'symbol': 'tSAVE', 'name': 'Tint Test Savings', 'decimals': 18, 'testRateBps': 400},
          assets=[{'symbol': 'USDG', 'address': usdg, 'decimals': 6, 'cash': True, 'name': 'Tint Test USDG'}] +
                 [{'symbol': s, 'address': t, 'decimals': 18} for s, t in zip(syms.split(','), toks.split(','))])
 json.dump(d, open('deployments/46630.json', 'w'), indent=2)
